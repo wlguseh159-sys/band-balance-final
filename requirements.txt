@@ -1,0 +1,8 @@
+streamlit>=1.34,<2
+numpy>=1.24,<3
+scipy>=1.10
+librosa>=0.10.1
+soundfile>=0.12
+matplotlib>=3.8
+plotly>=5.18
+audioread>=3.0
