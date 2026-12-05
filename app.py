@@ -30,8 +30,6 @@ ROOT=Path(__file__).resolve().parent
 DEFAULT_GOOD=ROOT/'reference/reference_mix.wav'
 DEFAULT_TEMPLATES=ROOT/'reference/band_templates.npz'
 DEFAULT_FPS=ROOT/'reference/band_fingerprints.json'
-DEFAULT_BAD=ROOT/'samples/broken_take.mp3'
-EXPECTED=ROOT/'samples/expected/timeline.json'
 
 st.set_page_config(page_title='Sound Balance Lab | 합주 밸런스 분석',page_icon='🎚️',layout='wide',initial_sidebar_state='expanded')
 st.markdown('''
@@ -66,12 +64,12 @@ def uploaded_sources(bad_bytes: bytes|None, bad_name:str, good_bytes:bytes|None=
     with tempfile.TemporaryDirectory(prefix='band_balance_') as td:
         p=Path(td)
         if bad_bytes is None:
-            bad=DEFAULT_BAD
-        else:
-            suffix=Path(bad_name).suffix.lower()
-            if suffix not in {'.wav','.mp3','.flac','.ogg'}:
-                raise ValueError('WAV, MP3, FLAC 또는 OGG 음원만 지원합니다.')
-            bad=p/('recording'+suffix); bad.write_bytes(bad_bytes)
+            raise ValueError('분석할 합주 파일을 직접 업로드하거나 마이크로 녹음해 주세요.')
+        suffix=Path(bad_name).suffix.lower()
+        if suffix not in {'.wav','.mp3','.flac','.ogg'}:
+            raise ValueError('WAV, MP3, FLAC 또는 OGG 음원만 지원합니다.')
+        bad=p/('recording'+suffix)
+        bad.write_bytes(bad_bytes)
         if good_bytes is None:
             good=DEFAULT_GOOD; bank=DEFAULT_TEMPLATES; fps=DEFAULT_FPS
         else:
@@ -128,19 +126,8 @@ st.markdown('''<div class="hero"><div class="kicker">ENGINEERING DESIGN II · FI
 
 with st.sidebar:
     st.markdown('### 🎛️ 분석 입력')
-    source=st.radio('검사할 녹음', ['동봉된 실제 합주 (4분 29초)', '다른 음원 업로드', '브라우저 마이크로 녹음'],label_visibility='collapsed')
-    bad_bytes=None;bad_name=DEFAULT_BAD.name
-    if source=='다른 음원 업로드':
-        upload=st.file_uploader('새로운 합주 파일',type=['mp3','wav','flac','ogg'],help='단일 마이크 혼합 음원을 입력합니다.')
-        if upload:
-            bad_bytes=upload.getvalue();bad_name=upload.name
-    elif source=='브라우저 마이크로 녹음':
-        if hasattr(st, 'audio_input'):
-            recorded=st.audio_input('합주 녹음 (오디오 파일로 업로드)',sample_rate=44100)
-            if recorded:
-                bad_bytes=recorded.getvalue();bad_name='browser_recording.wav'
-        else:
-            st.warning('이 Streamlit 버전에서는 마이크 녹음을 지원하지 않습니다. 파일 업로드를 이용해 주세요.')
+    source=st.radio('검사할 녹음', ['파일 직접 업로드', '브라우저 마이크로 녹음'],label_visibility='collapsed')
+    st.caption('기본 검사 음원은 자동으로 넣지 않습니다. ① 분석 데이터에서 직접 선택하세요.')
     st.caption('기본 기준: 21.5초 정상 합주 · 4개 악기 그룹 × 6개 지문')
     with st.expander('고급: 기준 음원·지문 변경'):
         st.warning('기준 음원만 교체하면 악기 지문과 불일치합니다. 새 Good에 맞춘 NPZ와 JSON도 함께 입력하세요.')
@@ -161,11 +148,48 @@ with st.sidebar:
     st.divider()
     st.info('⚠️ 이 시스템은 음량 밸런스 변화의 **후보를 찾는 도구**입니다. 실제 음질 손상 여부나 자동 게인 보정값을 확정하지 않습니다.')
 
-if source!='동봉된 실제 합주 (4분 29초)' and bad_bytes is None:
-    st.info('왼쪽에서 검사할 음원을 업로드하거나 동봉된 실제 합주를 선택해 주세요.')
-    st.stop()
 if (good_bytes is not None) != (model_bytes is not None and fps_bytes is not None):
     st.warning('새 Good, 지문 NPZ, 대역 지문 JSON을 모두 넣어야 사용자 기준으로 분석할 수 있습니다.')
+    st.stop()
+
+st.markdown('### ① 분석 데이터')
+c1,c2,c3=st.columns([1.1,1.1,1])
+with c1:
+    st.markdown('**정상 합주 · Good 기준**')
+    st.caption('기본 학습 기준 녹음과 악기 지문을 사용합니다.')
+    if good_bytes is None:
+        st.audio(str(DEFAULT_GOOD),format='audio/wav')
+    else:
+        st.audio(good_bytes,format='audio/wav')
+with c2:
+    st.markdown('**검사 합주 · 직접 입력**')
+    bad_bytes=None
+    bad_name='업로드 전'
+    if source=='파일 직접 업로드':
+        uploaded=st.file_uploader('분석할 합주 음원',type=['wav','mp3','flac','ogg'],key='bad_manual_upload')
+        if uploaded is not None:
+            bad_bytes=uploaded.getvalue()
+            bad_name=uploaded.name
+    elif source=='브라우저 마이크로 녹음':
+        if hasattr(st,'audio_input'):
+            recording=st.audio_input('합주를 녹음하세요',sample_rate=44100,key='bad_manual_recording')
+            if recording is not None:
+                bad_bytes=recording.getvalue()
+                bad_name='browser_recording.wav'
+        else:
+            st.warning('현재 버전은 마이크 녹음을 지원하지 않습니다. 파일 업로드를 선택해 주세요.')
+    if bad_bytes is not None:
+        st.caption(f'검사 파일: {bad_name}')
+        st.audio(bad_bytes)
+    else:
+        st.info('검사할 MP3 / WAV 파일을 선택해 주세요.')
+with c3:
+    st.markdown('**처리 모드**')
+    st.success('기준 지문 재사용 · 실측 합주 NNLS 분석')
+    st.caption('Good 21.5초 · 기본 44.1kHz / STFT 4096, NNLS 지문 STFT 8192')
+
+if bad_bytes is None:
+    st.info('먼저 검사 합주 음원을 업로드하거나 마이크로 녹음해 주세요. 업로드 전에는 분석을 실행하지 않습니다.')
     st.stop()
 
 sig=recording_bytes_and_token(bad_bytes,bad_name,good_bytes,model_bytes,fps_bytes)
@@ -173,27 +197,7 @@ if st.session_state.get('active_sig') != sig:
     st.session_state['active_sig']=sig
     st.session_state.pop('summary',None)
     st.session_state.pop('timeline',None)
-
-st.markdown('### ① 분석 데이터')
-c1,c2,c3=st.columns([1.1,1.1,1])
-with c1:
-    st.markdown('**정상 합주 · Good 기준**')
-    st.caption('미리 학습된 기준 녹음과 악기 지문')
-    if good_bytes is None:
-        st.audio(str(DEFAULT_GOOD),format='audio/wav')
-    else:
-        st.audio(good_bytes,format='audio/wav')
-with c2:
-    st.markdown('**검사 합주 · Recording**')
-    st.caption(bad_name)
-    if bad_bytes is None:
-        st.audio(str(DEFAULT_BAD),format='audio/mpeg')
-    else:
-        st.audio(bad_bytes)
-with c3:
-    st.markdown('**처리 모드**')
-    st.success('기준 지문 재사용 · 실측 합주 NNLS 분석')
-    st.caption('Good 21.5초 · 기본 44.1kHz / STFT 4096, NNLS 지문 STFT 8192')
+    st.session_state.pop('detail',None)
 
 c1,c2=st.columns(2)
 with c1:
