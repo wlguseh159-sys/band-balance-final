@@ -165,3 +165,36 @@ def make_report_png(audio: np.ndarray, good: np.ndarray, sr: int, offset: float,
 
 def json_report(summary, timeline):
     return json.dumps({'summary':summary,'timeline':timeline},ensure_ascii=False,indent=2).encode('utf-8')
+
+
+def choose_alignment(mode: str, verified: bool, good_len: float, bad_len: float) -> bool:
+    """Only use frame-matched NNLS if a human checked corresponding musical passages.
+
+    Equal file durations are insufficient to establish alignment.
+    """
+    if mode == '비정렬 (Good 구간의 대표값과 비교)':
+        return False
+    if mode != '같은 악절 정렬 (직접 확인한 경우만)':
+        raise ValueError('알 수 없는 비교 방식입니다.')
+    if not verified:
+        raise ValueError('같은 곡의 같은 악절 및 시작 박자를 확인한 뒤 체크해 주세요.')
+    if abs(float(good_len)-float(bad_len)) > 0.12:
+        raise ValueError('같은 악절 정렬 모드에서는 Good와 검사 구간의 길이를 같게 설정해야 합니다.')
+    return True
+
+
+def candidate_assessment(summary: dict):
+    """Keep a screen-level spectral candidate separate from a strict NNLS decision."""
+    candidates = list(summary.get('candidates') or [])
+    nn = summary.get('nnls') or {}
+    strict = nn.get('instrument')
+    visual = summary.get('selected')
+    if strict and visual == strict:
+        return '일치', '화면 후보와 NNLS 독립 판정이 같은 악기를 가리킵니다. 청취로 확인하세요.'
+    if visual and not strict:
+        return '판정 불일치', 'STFT 기반 화면 후보는 있지만, NNLS 독립 판정은 보류했습니다. 단일 악기라고 확정하지 마세요.'
+    if not visual and strict:
+        return 'NNLS만 검출', 'NNLS에서 상대 음량 변화가 추정됐지만 STFT 화면 후보 조건을 만족하지 못했습니다. 화면 후보가 없다고 변화가 없다는 뜻은 아닙니다.'
+    if visual and strict and visual != strict:
+        return '판정 불일치', '화면 후보와 NNLS 독립 판정의 악기가 다릅니다. 구간 청취와 추가 시험이 필요합니다.'
+    return '단일 악기 미확정', '현재 기준에서 단일 원인 악기를 확정하지 않았습니다.'
